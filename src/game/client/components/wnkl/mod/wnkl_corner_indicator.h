@@ -1,0 +1,12 @@
+#ifndef GAME_CLIENT_COMPONENTS_WNKL_MOD_WNKL_CORNER_INDICATOR_H
+#define GAME_CLIENT_COMPONENTS_WNKL_MOD_WNKL_CORNER_INDICATOR_H
+
+class CGameClient;
+
+class CWnklModCornerIndicator
+{
+public:
+	static void Render(CGameClient *pGameClient);
+};
+
+#endif // GAME_CLIENT_COMPONENTS_WNKL_MOD_WNKL_CORNER_INDICATOR_H
