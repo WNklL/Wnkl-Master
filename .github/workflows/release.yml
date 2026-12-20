@@ -1,155 +1,228 @@
-# .github/workflows/release.yml
-name: Create Release
+name: Build & Release Falconia
 
 on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
   workflow_dispatch:
     inputs:
-      tag_name:
-        description: 'Tag for the release (e.g., v1.0.0). Did you remember to bump the version.h?'
-        required: true
-      release_name:
-        description: 'Name of the release'
-        required: true
-      body:
-        description: 'Release description'
+      release_tag:
+        description: 'Release tag to publish (e.g. v3.12.0). Leave empty to only build artifacts.'
         required: false
-      run_id:
-        description: 'Run ID of the build workflow to download artifacts from'
-        required: true
+        default: ''
+      release_name:
+        description: 'Release title (e.g. Falconia Client v3.12.0)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+env:
+  CARGO_HTTP_MULTIPLEXING: false
 
 jobs:
-  release:
-    runs-on: ubuntu-latest
-
-    env:
-      BUILD_PREFIX: ddnet
-      CLIENT_NAME: WNKL
-      TARGET_REPOSITORY: ${{ github.repository }} 
-
+  build-windows:
+    name: Windows (x64)
+    runs-on: windows-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v3
-
-      - name: Download Ubuntu artifact
-        uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
         with:
-          name: ${{ env.BUILD_PREFIX }}-ubuntu-22.04
-          path: ./artifacts/ubuntu
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          repository: ${{ env.TARGET_REPOSITORY }}
-          run-id: ${{ github.event.inputs.run_id }}
+          submodules: recursive
 
-      - name: Download Windows artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: ${{ env.BUILD_PREFIX }}-windows-latest
-          path: ./artifacts/windows
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          repository: ${{ env.TARGET_REPOSITORY }}
-          run-id: ${{ github.event.inputs.run_id }}
+      - uses: Swatinem/rust-cache@v2
 
-      - name: Download macOS artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: ${{ env.BUILD_PREFIX }}-macOS-latest
-          path: ./artifacts/macOS
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          repository: ${{ env.TARGET_REPOSITORY }}
-          run-id: ${{ github.event.inputs.run_id }}
-
-      # - name: Download Android artifact
-      #   uses: actions/download-artifact@v4
-      #   with:
-      #     name: ${{ env.BUILD_PREFIX }}-android
-      #     path: ./artifacts/android
-      #     github-token: ${{ secrets.GITHUB_TOKEN }}
-      #     repository: ${{ env.TARGET_REPOSITORY }}
-      #     run-id: ${{ github.event.inputs.run_id }}
-
-      - name: Create Release
-        id: create_release
-        uses: actions/create-release@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: ${{ github.event.inputs.tag_name }}
-          release_name: ${{ github.event.inputs.release_name }}
-          body: ${{ github.event.inputs.body }}
-          draft: false
-          prerelease: false
-
-      - name: Rename and Move Artifacts
+      - name: Configure & Build (Windows x64)
+        shell: pwsh
         run: |
-          declare -a multi_ext=("tar.gz" "tar.bz2" "tar.xz" "tar.Z")
+          cmake -S . -B build-win -A x64 `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DCLIENT_EXECUTABLE=Falconia `
+            -DSERVER_EXECUTABLE=Falconia-Server `
+            -DDISCORD=ON `
+            -DAUTOUPDATE=OFF `
+            -DTOOLS=OFF `
+            -DDOWNLOAD_GTEST=OFF `
+            -DVULKAN=OFF `
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE="$PWD/build-win"
+          cmake --build build-win --config Release --target game-client game-server package_zip -j 4
+          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+          Copy-Item build-win\Falconia-*-win64.zip artifacts\
 
-          for dir in ./artifacts/*/ ; do
-            os=$(basename "$dir")
-            # Find the single file in the OS directory
-            file=$(find "$dir" -type f | head -n 1)
+      - name: Upload Windows Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: falconia-windows
+          path: artifacts/*.zip
+          if-no-files-found: error
 
-            if [ -z "$file" ]; then
-              echo "No artifact found in directory $dir. Skipping."
-              continue
-            fi
-            filename=$(basename "$file")
-            extension=""
-            for ext in "${multi_ext[@]}"; do
-              if [[ "$filename" == *.$ext ]]; then
-                extension="$ext"
-                break
-              fi
-            done
-            if [ -z "$extension" ]; then
-              extension="${filename##*.}"
-            fi
-            new_name="${CLIENT_NAME}-${os}.${extension}"
-            echo "Renaming $file to $new_name"
-            mv "$file" "./artifacts/$new_name"
-            echo "Moved $new_name to ./artifacts/"
-          done
+  build-linux:
+    name: Linux (x86_64)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
-      - name: List artifacts directory
+      - name: Install Linux Dependencies
         run: |
-          echo "Listing ./artifacts directory:"
-          ls -R ./artifacts
+          sudo apt-get update -y
+          sudo apt-get install -y \
+            pkg-config cmake ninja-build \
+            libfreetype6-dev libnotify-dev libsdl2-dev libsqlite3-dev \
+            libvulkan-dev glslang-tools spirv-tools \
+            libavcodec-dev libavformat-dev libavutil-dev libswresample-dev libswscale-dev libx264-dev \
+            libpng-dev libglew-dev libcurl4-openssl-dev \
+            libogg-dev libopus-dev libopusfile-dev libwavpack-dev
 
-      - name: Upload Ubuntu
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Configure & Build (Linux x86_64)
+        run: |
+          cmake -S . -B build-linux -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCLIENT_EXECUTABLE=Falconia \
+            -DSERVER_EXECUTABLE=Falconia-Server \
+            -DDISCORD=ON \
+            -DDISCORD_DYNAMIC=ON \
+            -DWEBSOCKETS=OFF \
+            -DPREFER_BUNDLED_LIBS=ON \
+            -DAUTOUPDATE=OFF \
+            -DTOOLS=OFF \
+            -DDOWNLOAD_GTEST=OFF \
+            -DVULKAN=ON
+          cmake --build build-linux --target game-client game-server package_tar_xz -j "$(nproc)"
+          mkdir -p artifacts
+          cp build-linux/Falconia-*-linux_*.tar.xz artifacts/
+
+      - name: Upload Linux Artifact
+        uses: actions/upload-artifact@v4
         with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./artifacts/${{ env.CLIENT_NAME }}-ubuntu.tar.gz
-          asset_name: ${{ env.CLIENT_NAME }}-ubuntu.tar.gz
-          asset_content_type: application/tar.xz
-          
+          name: falconia-linux
+          path: artifacts/*.tar.xz
+          if-no-files-found: error
 
-      - name: Upload Windows
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  build-macos:
+    name: macOS (Apple Silicon)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
         with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./artifacts/${{ env.CLIENT_NAME }}-windows.zip
-          asset_name: ${{ env.CLIENT_NAME }}-windows.zip
-          asset_content_type: application/zip
+          submodules: recursive
 
-      - name: Upload macOS
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install macOS Dependencies
+        run: |
+          brew update || true
+          brew install pkg-config ninja molten-vk vulkan-headers glslang spirv-tools glew libpng opusfile wavpack x264 libjpeg ffmpeg sdl2 || true
+          brew upgrade freetype || true
+          python3 -m pip install --break-system-packages --user dmgbuild || pip3 install --break-system-packages dmgbuild
+          PY_USER_BIN="$(python3 -m site --user-base)/bin"
+          echo "$PY_USER_BIN" >> "$GITHUB_PATH"
+          echo "/Library/Frameworks/Python.framework/Versions/3.12/bin" >> "$GITHUB_PATH"
+          rustup default stable
+          rustup target add aarch64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Configure & Build (macOS DMG)
+        run: |
+          cmake -S . -B build-mac -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCLIENT_EXECUTABLE=Falconia \
+            -DSERVER_EXECUTABLE=Falconia-Server \
+            -DDISCORD=ON \
+            -DWEBSOCKETS=OFF \
+            -DPREFER_BUNDLED_LIBS=ON \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
+            -DCMAKE_SYSTEM_IGNORE_PATH=/usr/lib \
+            -DCMAKE_FIND_FRAMEWORK=LAST \
+            -DPNG_LIBRARY="${GITHUB_WORKSPACE}/ddnet-libs/png/mac/libfat/libpng16.16.dylib" \
+            -DPNG_INCLUDEDIR="${GITHUB_WORKSPACE}/ddnet-libs/png/include" \
+            -DAUTOUPDATE=OFF \
+            -DTOOLS=OFF \
+            -DDOWNLOAD_GTEST=OFF \
+            -DVULKAN=ON
+          cmake --build build-mac --target game-client game-server game-server-launcher package_dmg -j "$(sysctl -n hw.ncpu)"
+          mkdir -p artifacts
+          cp build-mac/Falconia-*-macos.dmg artifacts/
+
+      - name: Upload macOS Artifact
+        uses: actions/upload-artifact@v4
         with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./artifacts/${{ env.CLIENT_NAME }}-macOS.dmg
-          asset_name: ${{ env.CLIENT_NAME }}-macOS.dmg
-          asset_content_type: application/dmg
+          name: falconia-macos
+          path: artifacts/*.dmg
+          if-no-files-found: error
 
-      # - name: Upload Android
-      #   uses: actions/upload-release-asset@v1
-      #   env:
-      #     GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      #   with:
-      #     upload_url: ${{ steps.create_release.outputs.upload_url }}
-      #     asset_path: ./artifacts/${{ env.CLIENT_NAME }}-android.apk
-      #     asset_name: ${{ env.CLIENT_NAME }}-android.apk
-      #     asset_content_type: application/apk
+  build-android:
+    name: Android (APK)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install Android Build Dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y ninja-build openjdk-21-jdk openssl cmake glslang-tools spirv-tools unzip wget
+          rustup default stable
+          cargo install cargo-ndk --locked
+          rustup target add armv7-linux-androideabi aarch64-linux-android i686-linux-android x86_64-linux-android
+          bash scripts/android/download_android_sdk.sh /home/runner
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build Android APK
+        env:
+          TW_KEY_NAME: /home/runner/Falconia.jks
+          TW_KEY_ALIAS: Falconia-Key
+          ANDROID_HOME: /home/runner/Android/Sdk
+        run: |
+          export TW_KEY_PW="$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9')"
+          keytool -genkey -v \
+            -keystore "$TW_KEY_NAME" \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -alias "$TW_KEY_ALIAS" \
+            -storepass "$TW_KEY_PW" -keypass "$TW_KEY_PW" \
+            -dname "CN=Falconia, OU=Client, O=Falconia"
+          unset ANDROID_SDK_ROOT
+          VERSION="$(grep '#define WNKL_VERSION ' src/game/version.h | sed -E 's/.*"([^"]+)".*/\1/')"
+          export TW_VERSION_NAME="${VERSION:-3.12.0}"
+          chmod +x scripts/android/cmake_android.sh scripts/android/files/build.sh scripts/android/files/gradlew
+          bash scripts/android/cmake_android.sh all Falconia org.falconia.client Release build-android-ci
+          mkdir -p artifacts
+          cp build-android-ci/Falconia.apk "artifacts/Falconia-${TW_VERSION_NAME}-android.apk"
+
+      - name: Upload Android Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: falconia-android
+          path: artifacts/*.apk
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-windows, build-linux, build-macos, build-android]
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download All Platform Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: List Release Assets
+        run: ls -lh release-assets
+
+      - name: Create or Update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
+          name: ${{ inputs.release_name != '' && inputs.release_name || format('Falconia Client {0}', startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag) }}
+          generate_release_notes: true
+          files: |
+            release-assets/*

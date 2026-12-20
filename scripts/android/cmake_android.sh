@@ -101,8 +101,11 @@ export TW_VERSION_CODE=$ANDROID_VERSION_CODE
 
 ANDROID_VERSION_NAME="1.0"
 if [ -z ${TW_VERSION_NAME+x} ]; then
-	ANDROID_VERSION_NAME="$(grep '#define GAME_RELEASE_VERSION_INTERNAL' src/game/version.h | awk '{print $3}')"
-	if [ -z ${ANDROID_VERSION_NAME+x} ]; then
+	ANDROID_VERSION_NAME="$(grep '#define WNKL_VERSION ' src/game/version.h | sed -E 's/.*"([^"]+)".*/\1/')"
+	if [ -z "${ANDROID_VERSION_NAME}" ]; then
+		ANDROID_VERSION_NAME="$(grep '#define GAME_RELEASE_VERSION_INTERNAL' src/game/version.h | awk '{print $3}')"
+	fi
+	if [ -z "${ANDROID_VERSION_NAME}" ]; then
 		ANDROID_VERSION_NAME="1.0"
 	fi
 	log_warn "Did not pass a version name, using default: ${ANDROID_VERSION_NAME}"
@@ -164,10 +167,12 @@ function build_for_type() {
 		-DCARGO_NDK_API="$ANDROID_API" \
 		-DANDROID_PACKAGE_NAME="${PACKAGE_NAME}" \
 		-DANDROID_PACKAGE_NAME_JNI="${PACKAGE_NAME//./_}" \
+		-DCLIENT_EXECUTABLE="${GAME_NAME}" \
+		-DSERVER_EXECUTABLE="${GAME_NAME}-Server" \
 		-DPREFER_BUNDLED_LIBS=ON \
 		-DSERVER=ON \
 		-DTOOLS=OFF \
-		-DVULKAN=ON \
+		-DVULKAN="${ANDROID_VULKAN:-ON}" \
 		-DVIDEORECORDER=OFF
 	(
 		cd "${BUILD_FOLDER}/$ANDROID_SUB_BUILD_DIR/$1"
@@ -225,16 +230,16 @@ copy_project_files scripts/android/files/AndroidManifest.xml src/main/AndroidMan
 rm -rf src/main/res
 cp -R ../scripts/android/files/res src/main/
 mkdir -p src/main/res/mipmap
-cp ../other/icons/DDNet_256x256x32.png src/main/res/mipmap/ic_launcher.png
-cp ../other/icons/DDNet_256x256x32.png src/main/res/mipmap/ic_launcher_round.png
+cp ../other/icons/WNKL_256x256x32.png src/main/res/mipmap/ic_launcher.png
+cp ../other/icons/WNKL_256x256x32.png src/main/res/mipmap/ic_launcher_round.png
 chmod +x ./gradlew
 
 log_info "Copying libraries..."
 
 function copy_libs() {
 	mkdir -p "lib/$2"
-	cp "$ANDROID_SUB_BUILD_DIR/$1/libDDNet.so" "lib/$2"
-	cp "$ANDROID_SUB_BUILD_DIR/$1/libDDNet-Server.so" "lib/$2"
+	cp "$ANDROID_SUB_BUILD_DIR/$1/lib${GAME_NAME}.so" "lib/$2"
+	cp "$ANDROID_SUB_BUILD_DIR/$1/lib${GAME_NAME}-Server.so" "lib/$2"
 }
 
 if [[ "${ANDROID_BUILD}" == "arm" || "${ANDROID_BUILD}" == "all" ]]; then
