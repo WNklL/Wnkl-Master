@@ -37,6 +37,7 @@ jobs:
       - name: Configure & Build (Windows x64)
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Continue'
           cmake -S . -B build-win -A x64 `
             -DCMAKE_BUILD_TYPE=Release `
             -DCLIENT_EXECUTABLE=Falconia `
@@ -46,8 +47,17 @@ jobs:
             -DTOOLS=OFF `
             -DDOWNLOAD_GTEST=OFF `
             -DVULKAN=OFF `
-            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE="$PWD/build-win"
-          cmake --build build-win --config Release --target game-client game-server package_zip -j 4
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE="$PWD/build-win" 2>&1 | Tee-Object -FilePath build-win.log
+          if ($LASTEXITCODE -ne 0) {
+            Get-Content build-win.log | Select-Object -Last 25 | ForEach-Object { Write-Output "::error::WIN: $_" }
+            exit 1
+          }
+          cmake --build build-win --config Release --target game-client game-server package_zip -j 4 2>&1 | Tee-Object -FilePath build-win.log
+          if ($LASTEXITCODE -ne 0) {
+            Get-Content build-win.log | Select-String -Pattern "error|fatal|FAILED" -CaseSensitive:$false | Select-Object -Last 20 | ForEach-Object { Write-Output "::error::WIN: $($_.Line)" }
+            Get-Content build-win.log | Select-Object -Last 10 | ForEach-Object { Write-Output "::error::WIN-TAIL: $_" }
+            exit 1
+          }
           New-Item -ItemType Directory -Force -Path artifacts | Out-Null
           Copy-Item build-win\Falconia-*-win64.zip artifacts\
 
@@ -81,6 +91,7 @@ jobs:
 
       - name: Configure & Build (Linux x86_64)
         run: |
+          set -o pipefail
           cmake -S . -B build-linux -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCLIENT_EXECUTABLE=Falconia \
@@ -92,8 +103,8 @@ jobs:
             -DAUTOUPDATE=OFF \
             -DTOOLS=OFF \
             -DDOWNLOAD_GTEST=OFF \
-            -DVULKAN=ON
-          cmake --build build-linux --target game-client game-server package_tar_xz -j "$(nproc)"
+            -DVULKAN=ON 2>&1 | tee build-linux.log || { tail -n 20 build-linux.log | sed 's/^/::error::LINUX: /'; exit 1; }
+          cmake --build build-linux --target game-client game-server package_tar_xz -j "$(nproc)" 2>&1 | tee build-linux.log || { grep -iE 'error:|fatal|FAILED' build-linux.log | tail -n 20 | sed 's/^/::error::LINUX: /'; tail -n 10 build-linux.log | sed 's/^/::error::LINUX-TAIL: /'; exit 1; }
           mkdir -p artifacts
           cp build-linux/Falconia-*-linux_*.tar.xz artifacts/
 
@@ -128,6 +139,7 @@ jobs:
 
       - name: Configure & Build (macOS DMG)
         run: |
+          set -o pipefail
           cmake -S . -B build-mac -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCLIENT_EXECUTABLE=Falconia \
@@ -144,8 +156,8 @@ jobs:
             -DAUTOUPDATE=OFF \
             -DTOOLS=OFF \
             -DDOWNLOAD_GTEST=OFF \
-            -DVULKAN=ON
-          cmake --build build-mac --target game-client game-server game-server-launcher package_dmg -j "$(sysctl -n hw.ncpu)"
+            -DVULKAN=ON 2>&1 | tee build-mac.log || { tail -n 20 build-mac.log | sed 's/^/::error::MAC: /'; exit 1; }
+          cmake --build build-mac --target game-client game-server game-server-launcher package_dmg -j "$(sysctl -n hw.ncpu)" 2>&1 | tee build-mac.log || { grep -iE 'error:|fatal|FAILED' build-mac.log | tail -n 20 | sed 's/^/::error::MAC: /'; tail -n 10 build-mac.log | sed 's/^/::error::MAC-TAIL: /'; exit 1; }
           mkdir -p artifacts
           cp build-mac/Falconia-*-macos.dmg artifacts/
 
@@ -192,7 +204,8 @@ jobs:
           VERSION="$(grep '#define WNKL_VERSION ' src/game/version.h | sed -E 's/.*"([^"]+)".*/\1/')"
           export TW_VERSION_NAME="${VERSION:-3.12.0}"
           chmod +x scripts/android/cmake_android.sh scripts/android/files/build.sh scripts/android/files/gradlew
-          bash scripts/android/cmake_android.sh all Falconia org.falconia.client Release build-android-ci
+          set -o pipefail
+          bash scripts/android/cmake_android.sh all Falconia org.falconia.client Release build-android-ci 2>&1 | tee build-android.log || { grep -iE 'error:|fatal|FAILED|FAILURE' build-android.log | tail -n 20 | sed 's/^/::error::ANDROID: /'; tail -n 15 build-android.log | sed 's/^/::error::ANDROID-TAIL: /'; exit 1; }
           mkdir -p artifacts
           cp build-android-ci/Falconia.apk "artifacts/Falconia-${TW_VERSION_NAME}-android.apk"
 
