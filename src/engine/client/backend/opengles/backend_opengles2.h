@@ -29,7 +29,7 @@ class CCommandProcessorFragment_OpenGLES2 : public CCommandProcessorFragment_GLB
 		bool m_IsAlphaOnly = false;
 	};
 
-	static constexpr int MAX_STREAM_BUFFER_COUNT = 4;
+	static constexpr int GLES2_MAX_STREAM_BUFFER_COUNT = 4;
 
 	std::vector<CTexture> m_vTextures;
 	std::atomic<uint64_t> *m_pTextureMemoryUsage = nullptr;
@@ -48,7 +48,7 @@ class CCommandProcessorFragment_OpenGLES2 : public CCommandProcessorFragment_GLB
 	int m_LocPosTextured = -1;
 	int m_LocSamplerTextured = -1;
 
-	TWGLuint m_aStreamVBOs[MAX_STREAM_BUFFER_COUNT] = {};
+	TWGLuint m_aStreamVBOs[GLES2_MAX_STREAM_BUFFER_COUNT] = {};
 	int m_LastStreamBuffer = 0;
 	TWGLuint m_QuadIndexBuffer = 0;
 

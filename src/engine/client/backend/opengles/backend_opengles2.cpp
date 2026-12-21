@@ -165,7 +165,7 @@ bool CCommandProcessorFragment_OpenGLES2::Cmd_Init(const SCommand_Init *pCommand
 	}
 	glUseProgram(0);
 
-	glGenBuffers(MAX_STREAM_BUFFER_COUNT, m_aStreamVBOs);
+	glGenBuffers(GLES2_MAX_STREAM_BUFFER_COUNT, m_aStreamVBOs);
 	glGenBuffers(1, &m_QuadIndexBuffer);
 	uint16_t *pIndices = new uint16_t[CCommandBuffer::MAX_VERTICES / 4 * 6];
 	uint16_t BaseVert = 0;
@@ -205,7 +205,7 @@ void CCommandProcessorFragment_OpenGLES2::Cmd_Shutdown(const SCommand_Shutdown *
 		m_pPrimitiveProgramTextured = nullptr;
 	}
 	if(m_aStreamVBOs[0] != 0)
-		glDeleteBuffers(MAX_STREAM_BUFFER_COUNT, m_aStreamVBOs);
+		glDeleteBuffers(GLES2_MAX_STREAM_BUFFER_COUNT, m_aStreamVBOs);
 	if(m_QuadIndexBuffer != 0)
 		glDeleteBuffers(1, &m_QuadIndexBuffer);
 	for(int i = 0; i < (int)m_vTextures.size(); ++i)
@@ -556,7 +556,7 @@ void CCommandProcessorFragment_OpenGLES2::Cmd_Render(const CCommandBuffer::SComm
 	glDisableVertexAttribArray(2);
 	glBindBuffer(GL_ARRAY_BUFFER, 0);
 
-	m_LastStreamBuffer = (m_LastStreamBuffer + 1) % MAX_STREAM_BUFFER_COUNT;
+	m_LastStreamBuffer = (m_LastStreamBuffer + 1) % GLES2_MAX_STREAM_BUFFER_COUNT;
 }
 
 void CCommandProcessorFragment_OpenGLES2::Cmd_RenderTex3D(const CCommandBuffer::SCommand_RenderTex3D *pCommand)
