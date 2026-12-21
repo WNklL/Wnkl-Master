@@ -20,6 +20,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   CARGO_HTTP_MULTIPLEXING: false
 
@@ -132,6 +136,7 @@ jobs:
           PY_USER_BIN="$(python3 -m site --user-base)/bin"
           echo "$PY_USER_BIN" >> "$GITHUB_PATH"
           echo "/Library/Frameworks/Python.framework/Versions/3.12/bin" >> "$GITHUB_PATH"
+          sudo rm -rf /Library/Developer/CommandLineTools
           rustup default stable
           rustup target add aarch64-apple-darwin
 

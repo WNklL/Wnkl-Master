@@ -32,10 +32,12 @@
 #endif
 
 #if defined(CONF_BACKEND_OPENGL_ES3) || defined(CONF_BACKEND_OPENGL_ES)
+#if defined(CONF_BACKEND_OPENGL_ES)
 #if defined(CONF_BACKEND_OPENGL_ES3)
 #include <GLES3/gl3.h>
 #else
 #include <GLES2/gl2.h>
+#endif
 #endif
 #include "backend/opengles/backend_opengles2.h"
 #include "backend/opengles/backend_opengles3.h"
